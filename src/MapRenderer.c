@@ -126,6 +126,25 @@ if (drawMin && drawMax) { \
 	Game_Vertices += part.counts[maxFace]; \
 }
 
+#ifdef CC_HP_VISTEST
+/* HP-UX: the driver sends each vertex to the card one by one, so drawing fewer chunks is what makes it faster. */
+/* Each frame: draw the chunks seen in the last frame, test the boxes of all chunks in view against */
+/* that depth buffer (one read for all), then draw the chunks that just came into view */
+static cc_bool hpVis, hpVisInited;
+static int hpVisPass; /* 0: skip hidden chunks, 1: draw only the chunks that just came into view */
+static cc_uint8* hpVisRes; /* for each chunk in renderChunks: 0 hidden, 1 visible, 2 just came into view */
+static cc_uint8* hpVisBuf; /* results of the tests */
+static int hpVisCap;
+/* Chunks nearer than this are always drawn: they are big on the screen, so testing their boxes costs much */
+#define HPVIS_NEAR_SQR (40 * 40)
+
+static cc_bool HPVis_Skip(int i, struct ChunkInfo* chunk) {
+	if (!hpVis) return false;
+	if (hpVisPass == 0) return (chunk->flags & CHUNK_FLAG_HIDDEN) != 0;
+	return hpVisRes[i] != 2;
+}
+#endif
+
 static void RenderNormalBatch(int batch) {
 	struct ChunkPartInfo* partsBase = MapRenderer_PartsNormal;
 	int batchOffset = chunksCount * batch;
@@ -143,6 +162,9 @@ static void RenderNormalBatch(int batch) {
 		part = partsBase[chunk->index + batchOffset];
 		if (part.offset < 0) continue;
 		hasNormParts[batch] = true;
+#ifdef CC_HP_VISTEST
+		if (HPVis_Skip(i, chunk)) continue;
+#endif
 
 #if CC_GFX_BACKEND != CC_GFX_BACKEND_GL11
 		Gfx_BindVb_Textured(chunk->vb);
@@ -196,6 +218,66 @@ static void RenderNormalBatch(int batch) {
 	}
 }
 
+#ifdef CC_HP_VISTEST
+static void HPVis_Run(void) {
+	struct ChunkInfo* chunk;
+	int i, n, batch, shown = 0;
+	float x, y, z;
+
+	if (!hpVisInited) {
+		hpVisInited = true;
+		hpVis = Gfx_HPVisInit();
+	}
+	if (!hpVis || !renderChunksCount) return;
+
+	if (renderChunksCount > hpVisCap) {
+		Mem_Free(hpVisRes);
+		Mem_Free(hpVisBuf);
+		hpVisCap = renderChunksCount;
+		hpVisRes = (cc_uint8*)Mem_Alloc(hpVisCap, 1, "visibility results");
+		hpVisBuf = (cc_uint8*)Mem_Alloc(hpVisCap, 1, "visibility tests");
+	}
+
+	for (i = 0, n = 0; i < renderChunksCount; i++)
+	{
+		chunk = renderChunks[i];
+		if (chunk->distSqr < HPVIS_NEAR_SQR) continue;
+
+		if (!n) Gfx_HPVisBegin(hpVisBuf, renderChunksCount);
+		/* Box around the non-air blocks (made by Builder), half a block bigger on each side */
+		x = chunk->centreX - HALF_CHUNK_SIZE - 0.5f;
+		y = chunk->centreY - HALF_CHUNK_SIZE - 0.5f;
+		z = chunk->centreZ - HALF_CHUNK_SIZE - 0.5f;
+		Gfx_HPVisBox(x + chunk->boxMin[0],     y + chunk->boxMin[1],     z + chunk->boxMin[2],
+					 x + chunk->boxMax[0] + 2, y + chunk->boxMax[1] + 2, z + chunk->boxMax[2] + 2);
+		n++;
+	}
+	if (n) Gfx_HPVisEnd();
+
+	for (i = 0, n = 0; i < renderChunksCount; i++)
+	{
+		chunk = renderChunks[i];
+		/* Chunks near the camera are not tested (the camera can also be inside the box) */
+		hpVisRes[i] = chunk->distSqr < HPVIS_NEAR_SQR ? 1 : (hpVisBuf[n++] != 0);
+
+		if (!hpVisRes[i]) { chunk->flags |= CHUNK_FLAG_HIDDEN; continue; }
+		if (chunk->flags & CHUNK_FLAG_HIDDEN) { hpVisRes[i] = 2; shown++; }
+		chunk->flags &= ~CHUNK_FLAG_HIDDEN;
+	}
+
+	if (!shown) return;
+
+	hpVisPass = 1;
+	for (batch = 0; batch < MapRenderer_1DUsedCount; batch++)
+	{
+		if (normPartsCount[batch] <= 0 || !hasNormParts[batch]) continue;
+		Atlas1D_Bind(batch);
+		RenderNormalBatch(batch);
+	}
+	hpVisPass = 0;
+}
+#endif
+
 void MapRenderer_RenderNormal(float delta) {
 	int batch;
 	if (!mapChunks) return;
@@ -213,6 +295,9 @@ void MapRenderer_RenderNormal(float delta) {
 			checkNormParts[batch] = false;
 		}
 	}
+#ifdef CC_HP_VISTEST
+	HPVis_Run();
+#endif
 	Gfx_DisableMipmaps();
 
 	CheckWeather(delta);
@@ -251,6 +336,9 @@ static void RenderTranslucentBatch(int batch) {
 		part = partsBase[chunk->index + batchOffset];
 		if (part.offset < 0) continue;
 		hasTranParts[batch] = true;
+#ifdef CC_HP_VISTEST
+		if (hpVis && (chunk->flags & CHUNK_FLAG_HIDDEN)) continue;
+#endif
 
 #if CC_GFX_BACKEND != CC_GFX_BACKEND_GL11
 		Gfx_BindVb_Textured(chunk->vb);

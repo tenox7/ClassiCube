@@ -638,7 +638,13 @@ static void APIENTRY gl10_vertexPointer(GLint size, GLenum type, GLsizei stride,
 
 
 static void APIENTRY gl11_drawElements(GLenum mode, GLsizei count, GLenum type, const GLvoid* indices) {
+#ifdef CC_BUILD_HPUX
+	/* HP's driver sends each index to the card as a whole vertex. The index buffer always holds quads */
+	/* (0,1,2, 2,3,0), so GL_QUADS draws the same with 4 vertices a quad instead of 6: about 1.3x faster */
+	_glDrawArrays(GL_QUADS, 0, (count / 6) * 4);
+#else
 	_realDrawElements(mode, count, type, (cc_uintptr)indices + cur_ib->data);
+#endif
 }
 static void APIENTRY gl11_colorPointer(GLint size, GLenum type, GLsizei stride, GLpointer offset) {
 	_realColorPointer(size,    type, stride, (cc_uintptr)cur_vb->data + offset);
@@ -693,6 +699,68 @@ static void FallbackOpenGL(void) {
 static void FallbackOpenGL(void) {
 	Logger_FailToStart("Only OpenGL 1.1 supported.\n\n" \
 		"Compile the game with CC_GFX_BACKEND=CC_GFX_BACKEND_GL11, or ask on the ClassiCube forums for it");
+}
+#endif
+
+#ifdef CC_HP_VISTEST
+#define GL_VISIBILITY_TEST_HP 0x837a
+#ifndef GL_TRUE
+#define GL_TRUE  1
+#define GL_FALSE 0
+#endif
+typedef void (APIENTRY *FP_glVisibilityBufferHP)(GLsizei size, GLboolean* buffer, GLboolean waitOnGet);
+typedef void (APIENTRY *FP_glNextVisibilityTestHP)(void);
+typedef void (APIENTRY *FP_glGetBooleanv)(GLenum pname, GLboolean* params);
+static FP_glVisibilityBufferHP   _glVisibilityBufferHP;
+static FP_glNextVisibilityTestHP _glNextVisibilityTestHP;
+static FP_glGetBooleanv          _glGetBooleanv;
+
+cc_bool Gfx_HPVisInit(void) {
+	static const cc_string visExt = String_FromConst("GL_HP_visibility_test");
+	cc_string extensions = String_FromCStr((const char*)_glGetString(GL_EXTENSIONS));
+	if (!String_CaselessContains(&extensions, &visExt)) return false;
+
+	_glVisibilityBufferHP   = (FP_glVisibilityBufferHP)GLContext_GetAddress("glVisibilityBufferHP");
+	_glNextVisibilityTestHP = (FP_glNextVisibilityTestHP)GLContext_GetAddress("glNextVisibilityTestHP");
+	_glGetBooleanv          = (FP_glGetBooleanv)GLContext_GetAddress("glGetBooleanv");
+	return _glVisibilityBufferHP && _glNextVisibilityTestHP && _glGetBooleanv;
+}
+
+/* Called while drawing opaque map parts: textured, alpha test on, colour and depth writes on */
+void Gfx_HPVisBegin(cc_uint8* results, int count) {
+	_glVisibilityBufferHP(count, results, GL_TRUE);
+	_glDisable(GL_TEXTURE_2D);
+	_glDisable(GL_ALPHA_TEST);
+	_glDepthMask(GL_FALSE);
+	_glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+	/* Only the front faces of a box: half the pixels to test */
+	_glEnable(GL_CULL_FACE);
+	_glEnable(GL_VISIBILITY_TEST_HP);
+}
+
+void Gfx_HPVisBox(float x1, float y1, float z1, float x2, float y2, float z2) {
+	_glBegin(GL_QUADS);
+	_glVertex3f(x1, y1, z1); _glVertex3f(x2, y1, z1); _glVertex3f(x2, y1, z2); _glVertex3f(x1, y1, z2);
+	_glVertex3f(x1, y2, z1); _glVertex3f(x1, y2, z2); _glVertex3f(x2, y2, z2); _glVertex3f(x2, y2, z1);
+	_glVertex3f(x1, y1, z1); _glVertex3f(x1, y2, z1); _glVertex3f(x2, y2, z1); _glVertex3f(x2, y1, z1);
+	_glVertex3f(x1, y1, z2); _glVertex3f(x2, y1, z2); _glVertex3f(x2, y2, z2); _glVertex3f(x1, y2, z2);
+	_glVertex3f(x1, y1, z1); _glVertex3f(x1, y1, z2); _glVertex3f(x1, y2, z2); _glVertex3f(x1, y2, z1);
+	_glVertex3f(x2, y1, z1); _glVertex3f(x2, y2, z1); _glVertex3f(x2, y2, z2); _glVertex3f(x2, y1, z2);
+	_glEnd();
+	_glNextVisibilityTestHP();
+}
+
+void Gfx_HPVisEnd(void) {
+	GLboolean wait;
+	_glDisable(GL_VISIBILITY_TEST_HP);
+	/* Waits until all results are in the buffer */
+	_glGetBooleanv(GL_VISIBILITY_TEST_HP, &wait);
+
+	_glDisable(GL_CULL_FACE);
+	_glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	_glDepthMask(GL_TRUE);
+	_glEnable(GL_ALPHA_TEST);
+	_glEnable(GL_TEXTURE_2D);
 }
 #endif
 

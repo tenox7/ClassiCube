@@ -39,6 +39,7 @@ struct ChunkPartInfo {
 #define CHUNK_FLAG_SKIP_CLIP  (1 << 4) /* Whether chunk can skip GPU backend clipping (see CC_CLIPPING_FLAGS) */
 #define CHUNK_FLAG_NORM_PARTS (1 << 5) /* Whether chunk has any normal parts */
 #define CHUNK_FLAG_TRNS_PARTS (1 << 6) /* Whether chunk has any translucent parts */
+#define CHUNK_FLAG_HIDDEN     (1 << 7) /* Whether chunk was hidden behind other chunks (HP-UX visibility test) */
 
 #define CHUNK_FLAGS_ANY_PARTS (CHUNK_FLAG_NORM_PARTS | CHUNK_FLAG_TRNS_PARTS)
 
@@ -57,6 +58,10 @@ struct ChunkInfo {
 #endif
 #if CC_GFX_BACKEND != CC_GFX_BACKEND_GL11
 	GfxResourceID vb;
+#endif
+#ifdef CC_BUILD_HPUX
+	/* Box around the chunk's non-air blocks, relative to its corner (min and max included), see HPVis_Run */
+	cc_uint8 boxMin[3], boxMax[3];
 #endif
 };
 

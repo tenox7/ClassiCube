@@ -357,6 +357,35 @@ static void OutputChunkPartsMeta(int x, int y, int z, struct ChunkInfo* chunk) {
 	if (hasTrns) chunk->flags |= CHUNK_FLAG_TRNS_PARTS;
 }
 
+#ifdef CC_BUILD_HPUX
+/* Box around the non-air blocks, for the visibility test in MapRenderer.c */
+static void ComputeBlocksBox(struct ChunkInfo* info, int xCount, int yCount, int zCount) {
+	int minX = CHUNK_SIZE, minY = CHUNK_SIZE, minZ = CHUNK_SIZE;
+	int maxX = 0, maxY = 0, maxZ = 0;
+	int x, y, z, cIndex;
+
+	for (y = 0; y < yCount; y++) {
+		for (z = 0; z < zCount; z++) {
+			cIndex = Builder_PackChunk(0, y, z);
+
+			for (x = 0; x < xCount; x++, cIndex++) {
+				if (Blocks.Draw[Builder_Chunk[cIndex]] == DRAW_GAS) continue;
+				if (x < minX) minX = x;
+				if (x > maxX) maxX = x;
+				if (y < minY) minY = y;
+				if (y > maxY) maxY = y;
+				if (z < minZ) minZ = z;
+				if (z > maxZ) maxZ = z;
+			}
+		}
+	}
+
+	if (minX > maxX) { minX = minY = minZ = 0; maxX = maxY = maxZ = CHUNK_SIZE - 1; }
+	info->boxMin[0] = minX; info->boxMin[1] = minY; info->boxMin[2] = minZ;
+	info->boxMax[0] = maxX; info->boxMax[1] = maxY; info->boxMax[2] = maxZ;
+}
+#endif
+
 cc_bool Builder_MakeChunk(struct ChunkInfo* info) {
 #if CC_BUILD_MAXSTACK <= (32 * 1024)
 	void* mem        = TempMem_Alloc((EXTCHUNK_SIZE_3 * sizeof(BlockID)) + (CHUNK_SIZE_3 * FACE_COUNT));
@@ -410,6 +439,9 @@ cc_bool Builder_MakeChunk(struct ChunkInfo* info) {
 	zMax = min(World.Length, z1 + CHUNK_SIZE);
 
 	Builder_ChunkEndX = xMax; Builder_ChunkEndZ = zMax;
+#ifdef CC_BUILD_HPUX
+	ComputeBlocksBox(info, xMax - x1, yMax - y1, zMax - z1);
+#endif
 	PrepareChunk(x1, y1, z1);
 
 	totalVerts = Builder_TotalVerticesCount();

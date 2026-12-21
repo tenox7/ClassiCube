@@ -293,6 +293,15 @@ CC_API void Gfx_SetColorWrite(cc_bool r, cc_bool g, cc_bool b, cc_bool a);
 /*  NOTE: Implicitly calls Gfx_SetColorWrite */
 CC_API void Gfx_DepthOnlyRendering(cc_bool depthOnly);
 
+#if defined CC_BUILD_HPUX && CC_GFX_BACKEND == CC_GFX_BACKEND_GL1
+/* HP's GL_HP_visibility_test: test many boxes against the depth buffer, then read all results at once */
+#define CC_HP_VISTEST
+cc_bool Gfx_HPVisInit(void);
+void Gfx_HPVisBegin(cc_uint8* results, int count);
+void Gfx_HPVisBox(float x1, float y1, float z1, float x2, float y2, float z2);
+void Gfx_HPVisEnd(void);
+#endif
+
 
 /*########################################################################################################################*
 *------------------------------------------------------Index buffers-----------------------------------------------------*
