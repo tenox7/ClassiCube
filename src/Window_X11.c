@@ -372,7 +372,9 @@ static Window AllocWindow(int width, int height) {
 
 	return XCreateWindow(win_display, win_rootWin, x, y, width, height,
 		0, win_visual.depth, InputOutput, win_visual.visual,
-#ifdef CC_BUILD_IRIX
+#if defined CC_BUILD_IRIX || defined CC_BUILD_HPUX
+		/* GLX visual may differ in depth from the root (HP: 8 bit overlay default visual) */
+		/* Then border and background must be given, or XCreateWindow fails with BadMatch */
 		CWColormap | CWEventMask | CWBackPixel | CWBorderPixel, &attributes);
 #else
 		/* Omitting black/border pixels produces nicer looking resizing on some WMs */
@@ -1547,7 +1549,13 @@ static void GetAttribs(struct GraphicsMode* mode, int* attribs, int fbCfg, int d
 	/* for the attribute declarations. Note that the attributes are different than those used in glxChooseVisual */
 
 	/* TODO always use RGBA? need to test 8bpp displays */
+#ifdef CC_BUILD_HPUX
+	/* HP: the 8 bit default visual is often in the overlay planes, and is color index only */
+	/* The 24 bit RGBA visuals are in the image planes, so always ask for RGBA */
+	attribs[i++] = GLX_RGBA;
+#else
 	if (DisplayInfo.Depth >= 15) { attribs[i++] = GLX_RGBA; }
+#endif
 	attribs[i++] = GLX_RED_SIZE;   attribs[i++] = mode->R;
 	attribs[i++] = GLX_GREEN_SIZE; attribs[i++] = mode->G;
 	attribs[i++] = GLX_BLUE_SIZE;  attribs[i++] = mode->B;

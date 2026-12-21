@@ -652,10 +652,13 @@ static void APIENTRY gl11_vertexPointer(GLint size, GLenum type, GLsizei stride,
 
 
 static void FallbackOpenGL(void) {
+#ifndef CC_BUILD_HPUX
+	/* HP's OpenGL is 1.1 but drawn by the graphics board: no warning */
 	Window_ShowDialog("Performance warning",
 		"Your system only supports only OpenGL 1.1\n" \
 		"This is usually caused by graphics drivers not being installed\n\n" \
 		"As such you will likely experience very poor performance");
+#endif
 	customMipmapsLevels = false;
 		
 	genBuffer        = legacy_genBuffer;

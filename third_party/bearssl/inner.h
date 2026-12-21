@@ -37,6 +37,12 @@
 
 /* ==== BEG ClassiCube specific ==== */
 #include "bearssl_stdlib.h"
+
+/* HP-UX <sys/param.h> defines MIN and MAX macros, which break the functions below */
+#ifdef __hpux
+	#undef MIN
+	#undef MAX
+#endif
  
 /* The x86 intrinsics seem to be incomplete compared to what aes_x86ni expects when compiling with NXDK */
 /* Also disable when compiling the legacy windows 9x build */
